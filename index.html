@@ -44,12 +44,10 @@
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
             Langkah 1 — Pilih Jenjang Sekolah
           </label>
-          <div id="loginJenjangGrid" class="grid grid-cols-3 gap-3">
-            <!-- Diisi otomatis dari Firebase / default SD, MTs, SMK -->
-          </div>
+          <div id="loginJenjangGrid" class="grid grid-cols-3 gap-3"></div>
         </div>
 
-        <!-- STEP 2: FORM LOGIN (TERBUKA SETELAH PILIH JENJANG) -->
+        <!-- STEP 2: FORM LOGIN -->
         <div id="loginFormWrapper" class="hidden border-t border-slate-200 pt-5 space-y-4">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -103,7 +101,6 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <!-- Switcher Jenjang Khusus Admin -->
           <div id="adminJenjangSwitcherWrap" class="hidden flex items-center gap-2">
             <span class="text-xs font-semibold text-slate-500">Jenjang Aktif:</span>
             <select id="adminJenjangSwitcher" onchange="app.switchAdminJenjang(this.value)"
@@ -138,19 +135,15 @@
       query, where, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-    // =========================================================================
-    // TEMPEL / PASTIKAN firebaseConfig DI BAWAH INI SAMA PERSIS DENGAN SALINAN BAPAK
-    // =========================================================================
-const firebaseConfig = {
-  apiKey: "AIzaSyCAmdZ6EO9RnkeEWjAcjEfOBDh_GSe16Yo",
-  authDomain: "portal-nilai-sekolah-5a4ff.firebaseapp.com",
-  projectId: "portal-nilai-sekolah-5a4ff",
-  storageBucket: "portal-nilai-sekolah-5a4ff.firebasestorage.app",
-  messagingSenderId: "675204667741",
-  appId: "1:675204667741:web:680ba24816782f6b2230b4",
-  measurementId: "G-HHY09YFNGY"
-};
-    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyCAmdZ6EO9RnkeEWjAcjEfOBDh_GSe16Yo",
+      authDomain: "portal-nilai-sekolah-5a4ff.firebaseapp.com",
+      projectId: "portal-nilai-sekolah-5a4ff",
+      storageBucket: "portal-nilai-sekolah-5a4ff.firebasestorage.app",
+      messagingSenderId: "675204667741",
+      appId: "1:675204667741:web:680ba24816782f6b2230b4",
+      measurementId: "G-HHY09YFNGY"
+    };
 
     const primaryApp = initializeApp(firebaseConfig);
     const auth = getAuth(primaryApp);
@@ -168,7 +161,7 @@ const firebaseConfig = {
 
     const state = {
       user: null,
-      role: null, // 'admin' | 'guru'
+      role: null,
       profile: null,
       loginRole: "guru",
       selectedJenjangId: sessionStorage.getItem("selectedJenjangId") || "",
@@ -178,12 +171,11 @@ const firebaseConfig = {
       guruList: [],
       siswaList: [],
       nilaiList: [],
-      // Filter Admin
+      lastGuruImportReport: null,
       adminFilterSiswaKelas: "",
       adminFilterNilaiTA: "",
       adminFilterNilaiSem: "",
       adminFilterNilaiKelas: "",
-      // Form Input Nilai Guru
       sheet: {
         tahunAjaran: "2026/2027",
         semester: "Ganjil",
@@ -215,7 +207,7 @@ const firebaseConfig = {
       el.textContent = msg;
       el.classList.remove("hidden");
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
+      toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
     }
 
     function friendlyAuthError(err) {
@@ -223,7 +215,7 @@ const firebaseConfig = {
       if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")) {
         return "Username atau password salah. Periksa juga jenjang yang dipilih.";
       }
-      if (code.includes("email-already-in-use")) return "Username tersebut sudah terdaftar di jenjang ini.";
+      if (code.includes("email-already-in-use")) return "Username sudah terdaftar di jenjang ini.";
       if (code.includes("weak-password")) return "Password minimal harus 6 karakter.";
       if (code.includes("permission-denied")) return "Akses database ditolak. Cek pengaturan Rules di Firebase.";
       return err?.message || "Terjadi kesalahan sistem.";
@@ -361,6 +353,7 @@ const firebaseConfig = {
       state.user = null;
       state.role = null;
       state.profile = null;
+      state.lastGuruImportReport = null;
       document.getElementById("mainView").classList.add("hidden");
       document.getElementById("loginView").classList.remove("hidden");
       renderLoginJenjang();
@@ -380,7 +373,6 @@ const firebaseConfig = {
         await loadJenjangList();
         state.user = user;
 
-        // Cek apakah user adalah Admin atau Guru
         const adminDoc = await getDoc(doc(db, "admins", user.uid));
         const guruDoc = await getDoc(doc(db, "guru", user.uid));
         const roleAttempt = sessionStorage.getItem("loginRoleAttempt");
@@ -400,12 +392,10 @@ const firebaseConfig = {
           state.selectedJenjangId = gData.jenjangId;
           sessionStorage.setItem("selectedJenjangId", gData.jenjangId);
         } else {
-          // Bootstrap: akun pertama yang login lewat tab Admin otomatis jadi Admin Utama
           const allAdmins = await getDocs(collection(db, "admins"));
           if (allAdmins.empty || roleAttempt === "admin") {
             const newAdmin = { email: user.email, nama: "Administrator", createdAt: serverTimestamp() };
             await setDoc(doc(db, "admins", user.uid), newAdmin);
-            // Seed default jenjang ke Firestore jika masih kosong
             const jSnap = await getDocs(collection(db, "jenjang"));
             if (jSnap.empty) {
               for (const j of DEFAULT_JENJANG) {
@@ -441,7 +431,6 @@ const firebaseConfig = {
       const jId = state.selectedJenjangId;
       const jObj = state.jenjangList.find(j => j.id === jId) || state.jenjangList[0];
 
-      // 1. Data Sekolah
       const sekSnap = await getDoc(doc(db, "sekolah", jId));
       state.sekolah = sekSnap.exists() ? sekSnap.data() : {
         namaSekolah: `Sekolah Jenjang ${jObj?.nama || jId.toUpperCase()}`,
@@ -456,22 +445,18 @@ const firebaseConfig = {
         kktp: 75
       };
 
-      // 2. Data Siswa per jenjang
       const sSnap = await getDocs(query(collection(db, "siswa"), where("jenjangId", "==", jId)));
       state.siswaList = sSnap.docs.map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.kelas || "").localeCompare(b.kelas || "") || (a.nama || "").localeCompare(b.nama || ""));
 
-      // 3. Data Guru per jenjang
       const gSnap = await getDocs(query(collection(db, "guru"), where("jenjangId", "==", jId)));
       state.guruList = gSnap.docs.map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (a.nama || "").localeCompare(b.nama || ""));
 
-      // 4. Data Nilai per jenjang
       const nSnap = await getDocs(query(collection(db, "nilai"), where("jenjangId", "==", jId)));
       state.nilaiList = nSnap.docs.map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
 
-      // Default pengaturan lembar nilai guru
       state.sheet.tahunAjaran = state.sekolah.tahunAjaran || "2026/2027";
       state.sheet.semester = state.sekolah.semester || "Ganjil";
       state.sheet.bobotSumatif = Number(state.sekolah.bobotSumatif ?? 60);
@@ -538,6 +523,7 @@ const firebaseConfig = {
       sessionStorage.setItem("selectedJenjangId", newId);
       state.adminFilterSiswaKelas = "";
       state.adminFilterNilaiKelas = "";
+      state.lastGuruImportReport = null;
       showLoading(true, "Memuat jenjang...");
       try {
         await loadJenjangData();
@@ -740,7 +726,6 @@ const firebaseConfig = {
       const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
       el.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <!-- Tambah Jenjang Baru -->
           <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <h2 class="font-bold text-slate-800">Daftar Jenjang Sekolah</h2>
             <div class="flex flex-wrap gap-2">
@@ -757,7 +742,6 @@ const firebaseConfig = {
             </form>
           </div>
 
-          <!-- Atur Kelas & Mapel untuk Jenjang Aktif -->
           <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <h2 class="font-bold text-slate-800">Pengaturan Kelas &amp; Mapel (${esc(jObj?.nama || "")})</h2>
             <form onsubmit="app.saveJenjangKelasMapel(event)" class="space-y-4">
@@ -779,50 +763,95 @@ const firebaseConfig = {
       `;
     }
 
-    // ================= ADMIN TAB 4: DATA GURU =================
+    // ================= ADMIN TAB 4: DATA GURU (DENGAN IMPORT EXCEL) =================
     function renderAdminGuru(el) {
       const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const rep = state.lastGuruImportReport;
+
       el.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 class="font-bold text-slate-800 mb-1">Tambah Guru (${esc(jObj?.nama || "")})</h2>
-            <p class="text-xs text-slate-500 mb-4">Otomatis membuat akun login Guru khusus jenjang ${esc(jObj?.nama || "")}.</p>
-            <form onsubmit="app.addGuru(event)" class="space-y-3">
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap Guru</label>
-                <input id="gNama" required placeholder="Contoh: Drs. Ahmad Fauzi" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">NIP / NUPTK (Opsional)</label>
-                <input id="gNip" placeholder="-" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Mata Pelajaran Diampu (kosongkan jika semua)</label>
-                <div class="max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1 bg-slate-50">
-                  ${(jObj?.mapel || []).map(m => `
-                    <label class="flex items-center gap-2 text-xs text-slate-700">
-                      <input type="checkbox" name="gMapel" value="${esc(m)}" class="rounded text-indigo-600" />
-                      <span>${esc(m)}</span>
-                    </label>
-                  `).join("")}
+          <div class="space-y-4">
+            <!-- IMPORT MASSAL GURU VIA TEMPLATE EXCEL -->
+            <div class="bg-white rounded-xl border-2 border-emerald-200 p-5 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h2 class="font-bold text-slate-800">Import Akun Guru via Excel</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Buat banyak akun guru jenjang <b>${esc(jObj?.nama || "")}</b> sekaligus dari file Excel.</p>
                 </div>
               </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Username Login (tanpa spasi)</label>
-                <input id="gUsername" required placeholder="Contoh: ahmad" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Password Login (min. 6 karakter)</label>
-                <input id="gPassword" type="text" required minlength="6" placeholder="Contoh: 123456" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-              </div>
-              <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg">
-                Simpan &amp; Buat Akun Guru
+
+              <button type="button" onclick="app.downloadTemplateGuru()"
+                class="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 text-xs font-bold rounded-lg transition">
+                1. Unduh Template Excel Guru (.xlsx)
               </button>
-            </form>
+
+              <form onsubmit="app.importGuruExcel(event)" class="space-y-2.5 pt-2 border-t border-slate-100">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">2. Upload File Excel yang Sudah Diisi</label>
+                  <input id="guruExcelFile" type="file" accept=".xlsx,.xls,.csv" required
+                    class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 border border-slate-200 rounded-lg p-1" />
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg shadow-xs">
+                  Upload &amp; Buat Semua Akun Guru
+                </button>
+              </form>
+
+              ${rep ? `
+                <div class="p-3 rounded-lg text-xs border ${rep.failedLogs.length ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"}">
+                  <div class="flex items-center justify-between font-bold text-slate-800 mb-1">
+                    <span>Hasil Import: ${rep.okCount} berhasil, ${rep.failedLogs.length} gagal</span>
+                    <button type="button" onclick="app.clearGuruImportReport()" class="text-slate-400 hover:text-slate-700">&times;</button>
+                  </div>
+                  ${rep.failedLogs.length ? `
+                    <ul class="list-disc pl-4 space-y-0.5 text-rose-700 max-h-32 overflow-y-auto mt-1">
+                      ${rep.failedLogs.map(m => `<li>${esc(m)}</li>`).join("")}
+                    </ul>
+                  ` : `<p class="text-emerald-700">Semua akun guru di file Excel berhasil didaftarkan.</p>`}
+                </div>
+              ` : ""}
+            </div>
+
+            <!-- TAMBAH GURU SATUAN -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5">
+              <h2 class="font-bold text-slate-800 mb-1">Tambah Guru Satuan (${esc(jObj?.nama || "")})</h2>
+              <p class="text-xs text-slate-500 mb-4">Untuk menambah satu guru secara manual.</p>
+              <form onsubmit="app.addGuru(event)" class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap Guru</label>
+                  <input id="gNama" required placeholder="Contoh: Drs. Ahmad Fauzi" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">NIP / NUPTK (Opsional)</label>
+                  <input id="gNip" placeholder="-" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Mata Pelajaran Diampu (kosongkan jika semua)</label>
+                  <div class="max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1 bg-slate-50">
+                    ${(jObj?.mapel || []).map(m => `
+                      <label class="flex items-center gap-2 text-xs text-slate-700">
+                        <input type="checkbox" name="gMapel" value="${esc(m)}" class="rounded text-indigo-600" />
+                        <span>${esc(m)}</span>
+                      </label>
+                    `).join("")}
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Username Login (tanpa spasi)</label>
+                  <input id="gUsername" required placeholder="Contoh: ahmad" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Password Login (min. 6 karakter)</label>
+                  <input id="gPassword" type="text" required minlength="6" placeholder="Contoh: 123456" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+                <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg">
+                  Simpan &amp; Buat Akun Guru
+                </button>
+              </form>
+            </div>
           </div>
 
           <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
-            <h2 class="font-bold text-slate-800 mb-4">Daftar Guru Terdaftar (${state.guruList.length})</h2>
+            <h2 class="font-bold text-slate-800 mb-4">Daftar Guru Terdaftar — ${esc(jObj?.nama || "")} (${state.guruList.length})</h2>
             <div class="overflow-x-auto">
               <table class="w-full text-sm border-collapse">
                 <thead>
@@ -866,7 +895,6 @@ const firebaseConfig = {
       el.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div class="space-y-4">
-            <!-- Tambah 1 Siswa -->
             <div class="bg-white rounded-xl border border-slate-200 p-5">
               <h2 class="font-bold text-slate-800 mb-3">Tambah Siswa Satuan</h2>
               <form onsubmit="app.addSingleSiswa(event)" class="space-y-3">
@@ -890,7 +918,6 @@ const firebaseConfig = {
               </form>
             </div>
 
-            <!-- Import Massal Copy-Paste Excel -->
             <div class="bg-white rounded-xl border border-slate-200 p-5">
               <h2 class="font-bold text-slate-800 mb-1">Import Massal dari Excel</h2>
               <p class="text-xs text-slate-500 mb-3">Copy kolom <b>Nama</b> saja, atau <b>NIS [Tab] Nama</b> dari Excel lalu paste di sini (1 siswa per baris).</p>
@@ -906,7 +933,6 @@ const firebaseConfig = {
             </div>
           </div>
 
-          <!-- Tabel Daftar Siswa -->
           <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <h2 class="font-bold text-slate-800">Daftar Siswa (${filtered.length})</h2>
@@ -987,7 +1013,6 @@ const firebaseConfig = {
       const sh = state.sheet;
       const sek = state.sekolah || {};
 
-      // Hitung statistik real-time
       const computed = sh.rows.map(r => calcRowStats(r, sh.bobotSumatif, sh.bobotSas, sh.kktp));
       const filledAkhir = computed.map(c => c.akhir).filter(v => v !== "");
       const avgKelas = filledAkhir.length ? (filledAkhir.reduce((a, b) => a + b, 0) / filledAkhir.length).toFixed(1) : "-";
@@ -998,7 +1023,6 @@ const firebaseConfig = {
 
       el.innerHTML = `
         <div class="space-y-5">
-          <!-- KOP CETAK (HANYA TAMPIL SAAT PRINT) -->
           <div class="print-only text-center border-b-2 border-black pb-3 mb-4">
             <h1 class="text-lg font-bold uppercase">${esc(sek.namaSekolah || "")}</h1>
             <p class="text-xs">${esc(sek.alamat || "")} ${sek.npsn ? `• NPSN: ${esc(sek.npsn)}` : ""}</p>
@@ -1006,7 +1030,6 @@ const firebaseConfig = {
             <p class="text-xs">Mata Pelajaran: <b>${esc(sh.mapel)}</b> | Kelas: <b>${esc(sh.kelas)}</b> | Semester: <b>${esc(sh.semester)}</b> | Tahun Ajaran: <b>${esc(sh.tahunAjaran)}</b></p>
           </div>
 
-          <!-- PANEL FILTER & KONFIGURASI -->
           <div class="no-print bg-white rounded-xl border border-slate-200 p-4 space-y-4">
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div>
@@ -1061,7 +1084,6 @@ const firebaseConfig = {
             </div>
           </div>
 
-          <!-- STATISTIK -->
           <div id="guruStatsBar" class="no-print grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div class="bg-white p-3 rounded-xl border border-slate-200"><div class="text-[11px] text-slate-500">Jumlah Siswa</div><div class="text-lg font-bold">${sh.rows.length}</div></div>
             <div class="bg-white p-3 rounded-xl border border-slate-200"><div class="text-[11px] text-slate-500">Rata-rata Kelas</div><div id="statAvg" class="text-lg font-bold text-indigo-700">${avgKelas}</div></div>
@@ -1070,7 +1092,6 @@ const firebaseConfig = {
             <div class="bg-white p-3 rounded-xl border border-slate-200 col-span-2 sm:col-span-1"><div class="text-[11px] text-slate-500">Ketuntasan</div><div id="statTuntas" class="text-lg font-bold text-slate-800">${pctTuntas}</div></div>
           </div>
 
-          <!-- TABEL INPUT NILAI -->
           <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
             <div class="overflow-x-auto">
               <table class="w-full text-sm border-collapse">
@@ -1123,7 +1144,6 @@ const firebaseConfig = {
             </div>
           </div>
 
-          <!-- TANDA TANGAN CETAK -->
           <div class="print-only mt-8 grid grid-cols-2 text-center text-xs">
             <div>
               <p>Mengetahui,<br/>Kepala Sekolah</p>
@@ -1268,6 +1288,146 @@ const firebaseConfig = {
       } finally {
         showLoading(false);
       }
+    }
+
+    // --- TEMPLATE & IMPORT EXCEL GURU ---
+    function downloadTemplateGuru() {
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const contohMapel = (jObj?.mapel || ["Matematika", "Bahasa Indonesia"]).slice(0, 2).join(", ");
+      const sampleRows = [
+        {
+          "Nama Lengkap": "Budi Santoso, S.Pd",
+          "NIP": "198501012010011001",
+          "Mapel": contohMapel,
+          "Username": "budi",
+          "Password": "123456"
+        },
+        {
+          "Nama Lengkap": "Siti Aminah, S.Pd",
+          "NIP": "",
+          "Mapel": "",
+          "Username": "siti",
+          "Password": "123456"
+        }
+      ];
+      const ws = XLSX.utils.json_to_sheet(sampleRows);
+      ws["!cols"] = [{ wch: 28 }, { wch: 22 }, { wch: 30 }, { wch: 16 }, { wch: 16 }];
+
+      const guideRows = [
+        { "Petunjuk Pengisian": "1. Hapus 2 baris contoh di sheet 'Data_Guru', lalu isi daftar guru sebenarnya." },
+        { "Petunjuk Pengisian": "2. Kolom 'Nama Lengkap', 'Username', dan 'Password' WAJIB diisi." },
+        { "Petunjuk Pengisian": "3. Username tanpa spasi (huruf kecil/angka, contoh: ahmad atau ahmad.fauzi)." },
+        { "Petunjuk Pengisian": "4. Password WAJIB minimal 6 karakter (contoh: 123456 atau guru2026)." },
+        { "Petunjuk Pengisian": "5. Kolom 'Mapel' opsional: pisahkan dengan koma jika lebih dari 1, atau kosongkan agar bisa memilih semua mapel." },
+        { "Petunjuk Pengisian": `6. Akun akan dibuat untuk jenjang aktif saat upload: ${jObj?.nama || state.selectedJenjangId.toUpperCase()}.` }
+      ];
+      const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+      wsGuide["!cols"] = [{ wch: 95 }];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Data_Guru");
+      XLSX.utils.book_append_sheet(wb, wsGuide, "Petunjuk");
+      XLSX.writeFile(wb, `Template_Akun_Guru_${(jObj?.nama || state.selectedJenjangId).toUpperCase()}.xlsx`);
+    }
+
+    async function importGuruExcel(e) {
+      e.preventDefault();
+      const fileInput = document.getElementById("guruExcelFile");
+      const file = fileInput?.files?.[0];
+      if (!file) return showToast("Pilih file Excel (.xlsx) terlebih dahulu.", "error");
+
+      showLoading(true, "Membaca file Excel...");
+      let okCount = 0;
+      const failedLogs = [];
+
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array" });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+        if (!rawRows.length) {
+          showToast("File Excel kosong atau tidak memiliki baris data.", "error");
+          return;
+        }
+
+        const getCol = (row, keys) => {
+          const map = {};
+          Object.keys(row).forEach(k => { map[k.trim().toLowerCase()] = row[k]; });
+          for (const k of keys) {
+            if (map[k] !== undefined && String(map[k]).trim() !== "") return String(map[k]).trim();
+          }
+          return "";
+        };
+
+        for (let i = 0; i < rawRows.length; i++) {
+          const row = rawRows[i];
+          const rowNum = i + 2;
+          const nama = getCol(row, ["nama lengkap", "nama guru", "nama"]);
+          const nip = getCol(row, ["nip", "nuptk", "nip / nuptk", "nip/nuptk"]);
+          const mapelRaw = getCol(row, ["mapel", "mata pelajaran", "mapel diampu"]);
+          const usernameRaw = getCol(row, ["username", "username login", "user"]);
+          const password = getCol(row, ["password", "password login", "sandi"]);
+
+          if (!nama && !usernameRaw && !password) continue;
+
+          const username = cleanUsername(usernameRaw);
+          if (!nama) {
+            failedLogs.push(`Baris ${rowNum}: Nama Lengkap kosong.`);
+            continue;
+          }
+          if (!username) {
+            failedLogs.push(`Baris ${rowNum} (${nama}): Username kosong / tidak valid.`);
+            continue;
+          }
+          if (password.length < 6) {
+            failedLogs.push(`Baris ${rowNum} (${nama}): Password minimal 6 karakter.`);
+            continue;
+          }
+
+          const mapel = mapelRaw ? mapelRaw.split(",").map(m => m.trim()).filter(Boolean) : [];
+          const guruEmail = `${username}@${state.selectedJenjangId}.sekolah.id`;
+
+          showLoading(true, `Membuat akun ${i + 1}/${rawRows.length}: ${nama}...`);
+          try {
+            const cred = await createUserWithEmailAndPassword(secondaryAuth, guruEmail, password);
+            await setDoc(doc(db, "guru", cred.user.uid), {
+              nama,
+              nip,
+              username,
+              email: guruEmail,
+              jenjangId: state.selectedJenjangId,
+              mapel,
+              createdAt: serverTimestamp()
+            });
+            await signOut(secondaryAuth);
+            okCount++;
+          } catch (err) {
+            failedLogs.push(`Baris ${rowNum} (${nama} / ${username}): ${friendlyAuthError(err)}`);
+          }
+        }
+
+        state.lastGuruImportReport = { okCount, failedLogs };
+        await loadJenjangData();
+        renderActiveTab();
+        if (okCount > 0 && failedLogs.length === 0) {
+          showToast(`${okCount} akun guru berhasil dibuat dari Excel!`, "success");
+        } else if (okCount > 0) {
+          showToast(`${okCount} berhasil, ${failedLogs.length} gagal. Cek detail di kotak hasil.`, "info");
+        } else {
+          showToast(`Import selesai: 0 berhasil, ${failedLogs.length} gagal.`, "error");
+        }
+      } catch (err) {
+        console.error(err);
+        showToast("Gagal membaca file Excel. Pastikan formatnya .xlsx atau .xls.", "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    function clearGuruImportReport() {
+      state.lastGuruImportReport = null;
+      renderActiveTab();
     }
 
     async function addGuru(e) {
@@ -1416,7 +1576,6 @@ const firebaseConfig = {
       stEl.textContent = c.status;
       stEl.className = `p-2 text-center text-xs font-semibold ${c.status === "Tuntas" ? "text-emerald-600" : c.status === "Belum Tuntas" ? "text-rose-600" : "text-slate-400"}`;
 
-      // Update statistik ringkas
       const allComp = sh.rows.map(r => calcRowStats(r, sh.bobotSumatif, sh.bobotSas, sh.kktp));
       const vals = allComp.map(x => x.akhir).filter(v => v !== "");
       document.getElementById("statAvg").textContent = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : "-";
@@ -1569,11 +1728,11 @@ const firebaseConfig = {
       renderActiveTab();
     }
 
-    // Ekspos ke global untuk event HTML
     window.app = {
       selectLoginJenjang, setLoginRole, handleLogin, handleLogout,
       switchAdminJenjang, setTab, setAdminFilter, setAdminSiswaKelas,
       saveSekolah, addJenjang, deleteJenjang, saveJenjangKelasMapel,
+      downloadTemplateGuru, importGuruExcel, clearGuruImportReport,
       addGuru, deleteGuru, addSingleSiswa, importBulkSiswa, deleteSiswa,
       updateSheetConfig, updateWeight, changeSumatifCount, onScoreInput,
       saveGuruNilai, openRiwayatToEdit, deleteNilaiDoc,
