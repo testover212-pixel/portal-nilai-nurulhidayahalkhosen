@@ -1,0 +1,1584 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Setor Nilai Dewan Guru</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      .print-only { display: block !important; }
+      body { background: #fff !important; font-size: 11px; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { border: 1px solid #333 !important; padding: 4px 6px !important; }
+    }
+    .print-only { display: none; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+  <!-- TOAST NOTIFIKASI -->
+  <div id="toast" class="fixed top-4 right-4 z-50 hidden max-w-sm px-4 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all"></div>
+
+  <!-- LOADING OVERLAY -->
+  <div id="loading" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center hidden">
+    <div class="bg-white px-6 py-4 rounded-xl shadow-xl flex items-center gap-3">
+      <div class="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+      <span id="loadingText" class="text-sm font-medium text-slate-700">Memuat data...</span>
+    </div>
+  </div>
+
+  <!-- ================= HALAMAN LOGIN ================= -->
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+      <div class="bg-indigo-700 text-white p-6 text-center">
+        <h1 class="text-2xl font-bold tracking-tight">Portal Setor Nilai</h1>
+        <p class="text-indigo-100 text-sm mt-1">Sistem Penilaian Sumatif &amp; Sumatif Akhir Semester</p>
+      </div>
+
+      <div class="p-6 space-y-6">
+        <!-- STEP 1: PILIH JENJANG -->
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            Langkah 1 — Pilih Jenjang Sekolah
+          </label>
+          <div id="loginJenjangGrid" class="grid grid-cols-3 gap-3">
+            <!-- Diisi otomatis dari Firebase / default SD, MTs, SMK -->
+          </div>
+        </div>
+
+        <!-- STEP 2: FORM LOGIN (TERBUKA SETELAH PILIH JENJANG) -->
+        <div id="loginFormWrapper" class="hidden border-t border-slate-200 pt-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Langkah 2 — Masuk (<span id="selectedJenjangBadge" class="text-indigo-700"></span>)
+            </span>
+            <div class="inline-flex bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+              <button type="button" id="roleTabGuru" onclick="app.setLoginRole('guru')" class="px-3 py-1 rounded-md bg-white text-indigo-700 shadow-xs">Guru</button>
+              <button type="button" id="roleTabAdmin" onclick="app.setLoginRole('admin')" class="px-3 py-1 rounded-md text-slate-600">Admin</button>
+            </div>
+          </div>
+
+          <form id="loginForm" onsubmit="app.handleLogin(event)" class="space-y-3">
+            <div>
+              <label id="loginUserLabel" class="block text-sm font-medium text-slate-700 mb-1">Username Guru</label>
+              <input id="loginUsername" type="text" required autocomplete="username"
+                placeholder="Contoh: budi"
+                class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-sm" />
+              <p id="loginUserHint" class="text-xs text-slate-400 mt-1">Masukkan username yang diberikan Admin.</p>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+              <input id="loginPassword" type="password" required autocomplete="current-password"
+                placeholder="Minimal 6 karakter"
+                class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-sm" />
+            </div>
+            <button type="submit"
+              class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-lg shadow-sm transition">
+              Masuk ke Portal
+            </button>
+          </form>
+        </div>
+
+        <div id="loginPickHint" class="text-center text-xs text-slate-400 py-3 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+          Silakan klik salah satu jenjang di atas terlebih dahulu untuk membuka formulir login.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= APLIKASI UTAMA ================= -->
+  <div id="mainView" class="hidden min-h-screen flex flex-col">
+    <!-- TOPBAR -->
+    <header class="no-print bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-sm">PN</div>
+          <div>
+            <div class="font-bold text-slate-800 leading-tight" id="headerSchoolName">Portal Setor Nilai</div>
+            <div class="text-xs text-slate-500" id="headerUserInfo">-</div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- Switcher Jenjang Khusus Admin -->
+          <div id="adminJenjangSwitcherWrap" class="hidden flex items-center gap-2">
+            <span class="text-xs font-semibold text-slate-500">Jenjang Aktif:</span>
+            <select id="adminJenjangSwitcher" onchange="app.switchAdminJenjang(this.value)"
+              class="text-sm font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-lg px-2.5 py-1.5 outline-none">
+            </select>
+          </div>
+          <button onclick="app.handleLogout()"
+            class="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition">
+            Keluar
+          </button>
+        </div>
+      </div>
+
+      <!-- NAVIGASI TAB -->
+      <div class="max-w-7xl mx-auto px-4 border-t border-slate-100 overflow-x-auto">
+        <nav id="mainNav" class="flex gap-1 py-1.5 text-sm font-medium whitespace-nowrap"></nav>
+      </div>
+    </header>
+
+    <!-- KONTEN DINAMIS -->
+    <main id="mainContent" class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6"></main>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+      signOut, onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore, collection, doc, getDoc, getDocs, setDoc, deleteDoc,
+      query, where, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    // =========================================================================
+    // TEMPEL / PASTIKAN firebaseConfig DI BAWAH INI SAMA PERSIS DENGAN SALINAN BAPAK
+    // =========================================================================
+const firebaseConfig = {
+  apiKey: "AIzaSyCAmdZ6EO9RnkeEWjAcjEfOBDh_GSe16Yo",
+  authDomain: "portal-nilai-sekolah-5a4ff.firebaseapp.com",
+  projectId: "portal-nilai-sekolah-5a4ff",
+  storageBucket: "portal-nilai-sekolah-5a4ff.firebasestorage.app",
+  messagingSenderId: "675204667741",
+  appId: "1:675204667741:web:680ba24816782f6b2230b4",
+  measurementId: "G-HHY09YFNGY"
+};
+    // =========================================================================
+
+    const primaryApp = initializeApp(firebaseConfig);
+    const auth = getAuth(primaryApp);
+    const db = getFirestore(primaryApp);
+
+    // App sekunder agar Admin bisa mendaftarkan akun Guru tanpa ter-logout
+    const secondaryApp = initializeApp(firebaseConfig, "SecondaryAuthApp");
+    const secondaryAuth = getAuth(secondaryApp);
+
+    const DEFAULT_JENJANG = [
+      { id: "sd", nama: "SD", kelas: ["Kelas 1", "Kelas 2", "Kelas 3", "Kelas 4", "Kelas 5", "Kelas 6"], mapel: ["PAI", "PPKn", "Bahasa Indonesia", "Matematika", "IPAS", "PJOK", "Seni Budaya", "Bahasa Inggris", "Bahasa Daerah"] },
+      { id: "mts", nama: "MTs", kelas: ["Kelas 7", "Kelas 8", "Kelas 9"], mapel: ["Al-Qur'an Hadits", "Akidah Akhlak", "Fikih", "SKI", "Bahasa Arab", "PPKn", "Bahasa Indonesia", "Matematika", "IPA", "IPS", "Bahasa Inggris", "PJOK", "Seni Budaya", "Informatika", "Bahasa Daerah"] },
+      { id: "smk", nama: "SMK", kelas: ["Kelas X", "Kelas XI", "Kelas XII"], mapel: ["PAI", "PPKn", "Bahasa Indonesia", "Matematika", "Bahasa Inggris", "Sejarah", "PJOK", "Informatika", "Dasar Kejuruan", "Produktif"] }
+    ];
+
+    const state = {
+      user: null,
+      role: null, // 'admin' | 'guru'
+      profile: null,
+      loginRole: "guru",
+      selectedJenjangId: sessionStorage.getItem("selectedJenjangId") || "",
+      activeTab: "",
+      jenjangList: [],
+      sekolah: null,
+      guruList: [],
+      siswaList: [],
+      nilaiList: [],
+      // Filter Admin
+      adminFilterSiswaKelas: "",
+      adminFilterNilaiTA: "",
+      adminFilterNilaiSem: "",
+      adminFilterNilaiKelas: "",
+      // Form Input Nilai Guru
+      sheet: {
+        tahunAjaran: "2026/2027",
+        semester: "Ganjil",
+        kelas: "",
+        mapel: "",
+        sumatifCount: 3,
+        bobotSumatif: 60,
+        bobotSas: 40,
+        kktp: 75,
+        rows: []
+      }
+    };
+
+    // ================= UTILITAS =================
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    const slug = (s) => String(s ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const cleanUsername = (s) => String(s ?? "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+
+    function showLoading(show, text = "Memuat data...") {
+      document.getElementById("loadingText").textContent = text;
+      document.getElementById("loading").classList.toggle("hidden", !show);
+    }
+
+    let toastTimer;
+    function showToast(msg, type = "info") {
+      const el = document.getElementById("toast");
+      const colors = { success: "bg-emerald-600", error: "bg-rose-600", info: "bg-indigo-600" };
+      el.className = `fixed top-4 right-4 z-50 max-w-sm px-4 py-3 rounded-xl shadow-lg text-sm font-medium text-white ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add("hidden"), 3500);
+    }
+
+    function friendlyAuthError(err) {
+      const code = err?.code || "";
+      if (code.includes("invalid-credential") || code.includes("wrong-password") || code.includes("user-not-found")) {
+        return "Username atau password salah. Periksa juga jenjang yang dipilih.";
+      }
+      if (code.includes("email-already-in-use")) return "Username tersebut sudah terdaftar di jenjang ini.";
+      if (code.includes("weak-password")) return "Password minimal harus 6 karakter.";
+      if (code.includes("permission-denied")) return "Akses database ditolak. Cek pengaturan Rules di Firebase.";
+      return err?.message || "Terjadi kesalahan sistem.";
+    }
+
+    function calcRowStats(row, bobotSumatif, bobotSas, kktp) {
+      const validSum = row.sumatif.map(v => parseFloat(v)).filter(v => !isNaN(v));
+      const avgSum = validSum.length ? validSum.reduce((a, b) => a + b, 0) / validSum.length : null;
+      const sasVal = parseFloat(row.sas);
+      const hasSas = !isNaN(sasVal);
+      let akhir = null;
+      if (avgSum !== null && hasSas) {
+        akhir = (avgSum * (bobotSumatif / 100)) + (sasVal * (bobotSas / 100));
+      } else if (avgSum !== null) {
+        akhir = avgSum;
+      } else if (hasSas) {
+        akhir = sasVal;
+      }
+      let predikat = "-";
+      let status = "-";
+      if (akhir !== null) {
+        const rounded = Math.round(akhir * 100) / 100;
+        if (rounded >= 90) predikat = "A";
+        else if (rounded >= 80) predikat = "B";
+        else if (rounded >= kktp) predikat = "C";
+        else predikat = "D";
+        status = rounded >= kktp ? "Tuntas" : "Belum Tuntas";
+      }
+      return {
+        avgSum: avgSum !== null ? Number(avgSum.toFixed(1)) : "",
+        akhir: akhir !== null ? Number(akhir.toFixed(1)) : "",
+        predikat,
+        status
+      };
+    }
+
+    // ================= LOAD JENJANG AWAL =================
+    async function loadJenjangList() {
+      try {
+        const snap = await getDocs(collection(db, "jenjang"));
+        if (!snap.empty) {
+          state.jenjangList = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.nama || "").localeCompare(b.nama || ""));
+        } else {
+          state.jenjangList = JSON.parse(JSON.stringify(DEFAULT_JENJANG));
+        }
+      } catch (e) {
+        state.jenjangList = JSON.parse(JSON.stringify(DEFAULT_JENJANG));
+      }
+      renderLoginJenjang();
+    }
+
+    function renderLoginJenjang() {
+      const grid = document.getElementById("loginJenjangGrid");
+      grid.innerHTML = state.jenjangList.map(j => {
+        const active = state.selectedJenjangId === j.id;
+        return `
+          <button type="button" onclick="app.selectLoginJenjang('${esc(j.id)}')"
+            class="p-3.5 rounded-xl border-2 text-center font-bold transition ${
+              active
+                ? "border-indigo-600 bg-indigo-50 text-indigo-700 shadow-xs"
+                : "border-slate-200 hover:border-indigo-300 text-slate-700 bg-white"
+            }">
+            <div class="text-base">${esc(j.nama)}</div>
+            <div class="text-[11px] font-normal text-slate-400 mt-0.5">${(j.kelas || []).length} Kelas</div>
+          </button>`;
+      }).join("");
+
+      const formWrap = document.getElementById("loginFormWrapper");
+      const pickHint = document.getElementById("loginPickHint");
+      const sel = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      if (sel) {
+        formWrap.classList.remove("hidden");
+        pickHint.classList.add("hidden");
+        document.getElementById("selectedJenjangBadge").textContent = sel.nama;
+      } else {
+        formWrap.classList.add("hidden");
+        pickHint.classList.remove("hidden");
+      }
+    }
+
+    function selectLoginJenjang(id) {
+      state.selectedJenjangId = id;
+      sessionStorage.setItem("selectedJenjangId", id);
+      renderLoginJenjang();
+    }
+
+    function setLoginRole(role) {
+      state.loginRole = role;
+      const isGuru = role === "guru";
+      document.getElementById("roleTabGuru").className = isGuru
+        ? "px-3 py-1 rounded-md bg-white text-indigo-700 shadow-xs"
+        : "px-3 py-1 rounded-md text-slate-600";
+      document.getElementById("roleTabAdmin").className = !isGuru
+        ? "px-3 py-1 rounded-md bg-white text-indigo-700 shadow-xs"
+        : "px-3 py-1 rounded-md text-slate-600";
+      document.getElementById("loginUserLabel").textContent = isGuru ? "Username Guru" : "Email / Username Admin";
+      document.getElementById("loginUsername").placeholder = isGuru ? "Contoh: budi" : "Contoh: admin@sekolah.id";
+      document.getElementById("loginUserHint").textContent = isGuru
+        ? "Masukkan username guru sesuai jenjang yang dipilih."
+        : "Masukkan email Admin yang terdaftar di Firebase Authentication.";
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      if (!state.selectedJenjangId) return showToast("Pilih jenjang terlebih dahulu.", "error");
+      const rawUser = document.getElementById("loginUsername").value.trim();
+      const pass = document.getElementById("loginPassword").value;
+      if (!rawUser || !pass) return;
+
+      let emailToAuth = rawUser;
+      if (state.loginRole === "guru") {
+        const uname = cleanUsername(rawUser);
+        emailToAuth = `${uname}@${state.selectedJenjangId}.sekolah.id`;
+      } else {
+        if (!rawUser.includes("@")) emailToAuth = `${cleanUsername(rawUser)}@sekolah.id`;
+      }
+
+      sessionStorage.setItem("loginRoleAttempt", state.loginRole);
+      sessionStorage.setItem("selectedJenjangId", state.selectedJenjangId);
+
+      showLoading(true, "Memverifikasi akun...");
+      try {
+        await signInWithEmailAndPassword(auth, emailToAuth, pass);
+        document.getElementById("loginPassword").value = "";
+      } catch (err) {
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function handleLogout() {
+      await signOut(auth);
+      sessionStorage.removeItem("loginRoleAttempt");
+      state.user = null;
+      state.role = null;
+      state.profile = null;
+      document.getElementById("mainView").classList.add("hidden");
+      document.getElementById("loginView").classList.remove("hidden");
+      renderLoginJenjang();
+    }
+
+    // ================= INISIALISASI SESI SETELAH LOGIN =================
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        await loadJenjangList();
+        document.getElementById("mainView").classList.add("hidden");
+        document.getElementById("loginView").classList.remove("hidden");
+        return;
+      }
+
+      showLoading(true, "Menyiapkan portal...");
+      try {
+        await loadJenjangList();
+        state.user = user;
+
+        // Cek apakah user adalah Admin atau Guru
+        const adminDoc = await getDoc(doc(db, "admins", user.uid));
+        const guruDoc = await getDoc(doc(db, "guru", user.uid));
+        const roleAttempt = sessionStorage.getItem("loginRoleAttempt");
+
+        if (adminDoc.exists()) {
+          state.role = "admin";
+          state.profile = adminDoc.data();
+        } else if (guruDoc.exists()) {
+          const gData = guruDoc.data();
+          if (state.selectedJenjangId && gData.jenjangId !== state.selectedJenjangId) {
+            await signOut(auth);
+            showToast("Akun guru ini terdaftar di jenjang lain. Pilih jenjang yang sesuai.", "error");
+            return;
+          }
+          state.role = "guru";
+          state.profile = gData;
+          state.selectedJenjangId = gData.jenjangId;
+          sessionStorage.setItem("selectedJenjangId", gData.jenjangId);
+        } else {
+          // Bootstrap: akun pertama yang login lewat tab Admin otomatis jadi Admin Utama
+          const allAdmins = await getDocs(collection(db, "admins"));
+          if (allAdmins.empty || roleAttempt === "admin") {
+            const newAdmin = { email: user.email, nama: "Administrator", createdAt: serverTimestamp() };
+            await setDoc(doc(db, "admins", user.uid), newAdmin);
+            // Seed default jenjang ke Firestore jika masih kosong
+            const jSnap = await getDocs(collection(db, "jenjang"));
+            if (jSnap.empty) {
+              for (const j of DEFAULT_JENJANG) {
+                await setDoc(doc(db, "jenjang", j.id), j);
+              }
+              await loadJenjangList();
+            }
+            state.role = "admin";
+            state.profile = newAdmin;
+          } else {
+            await signOut(auth);
+            showToast("Profil akun tidak ditemukan. Hubungi Admin.", "error");
+            return;
+          }
+        }
+
+        if (!state.selectedJenjangId && state.jenjangList.length) {
+          state.selectedJenjangId = state.jenjangList[0].id;
+        }
+
+        await loadJenjangData();
+        setupMainUI();
+      } catch (err) {
+        console.error(err);
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    });
+
+    // ================= AMBIL DATA PER JENJANG =================
+    async function loadJenjangData() {
+      const jId = state.selectedJenjangId;
+      const jObj = state.jenjangList.find(j => j.id === jId) || state.jenjangList[0];
+
+      // 1. Data Sekolah
+      const sekSnap = await getDoc(doc(db, "sekolah", jId));
+      state.sekolah = sekSnap.exists() ? sekSnap.data() : {
+        namaSekolah: `Sekolah Jenjang ${jObj?.nama || jId.toUpperCase()}`,
+        npsn: "",
+        alamat: "",
+        kepsek: "",
+        nipKepsek: "",
+        tahunAjaran: "2026/2027",
+        semester: "Ganjil",
+        bobotSumatif: 60,
+        bobotSas: 40,
+        kktp: 75
+      };
+
+      // 2. Data Siswa per jenjang
+      const sSnap = await getDocs(query(collection(db, "siswa"), where("jenjangId", "==", jId)));
+      state.siswaList = sSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.kelas || "").localeCompare(b.kelas || "") || (a.nama || "").localeCompare(b.nama || ""));
+
+      // 3. Data Guru per jenjang
+      const gSnap = await getDocs(query(collection(db, "guru"), where("jenjangId", "==", jId)));
+      state.guruList = gSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.nama || "").localeCompare(b.nama || ""));
+
+      // 4. Data Nilai per jenjang
+      const nSnap = await getDocs(query(collection(db, "nilai"), where("jenjangId", "==", jId)));
+      state.nilaiList = nSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+
+      // Default pengaturan lembar nilai guru
+      state.sheet.tahunAjaran = state.sekolah.tahunAjaran || "2026/2027";
+      state.sheet.semester = state.sekolah.semester || "Ganjil";
+      state.sheet.bobotSumatif = Number(state.sekolah.bobotSumatif ?? 60);
+      state.sheet.bobotSas = Number(state.sekolah.bobotSas ?? 40);
+      state.sheet.kktp = Number(state.sekolah.kktp ?? 75);
+      state.sheet.kelas = (jObj?.kelas || [])[0] || "";
+      const guruMapel = state.role === "guru" && state.profile?.mapel?.length ? state.profile.mapel : (jObj?.mapel || []);
+      state.sheet.mapel = guruMapel[0] || "";
+      state.sheet.rows = [];
+    }
+
+    function setupMainUI() {
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("mainView").classList.remove("hidden");
+
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      document.getElementById("headerSchoolName").textContent = state.sekolah?.namaSekolah || `Portal Nilai ${jObj?.nama || ""}`;
+      document.getElementById("headerUserInfo").textContent =
+        state.role === "admin"
+          ? `Admin Utama • ${state.user.email}`
+          : `${state.profile.nama} (Guru ${jObj?.nama || ""})`;
+
+      const switchWrap = document.getElementById("adminJenjangSwitcherWrap");
+      if (state.role === "admin") {
+        switchWrap.classList.remove("hidden");
+        document.getElementById("adminJenjangSwitcher").innerHTML = state.jenjangList
+          .map(j => `<option value="${esc(j.id)}" ${j.id === state.selectedJenjangId ? "selected" : ""}>${esc(j.nama)}</option>`)
+          .join("");
+      } else {
+        switchWrap.classList.add("hidden");
+      }
+
+      const tabs = state.role === "admin"
+        ? [
+            { id: "rekap", label: "Rekap & Database Nilai" },
+            { id: "sekolah", label: "Data Sekolah" },
+            { id: "jenjang", label: "Jenjang, Kelas & Mapel" },
+            { id: "guru", label: "Data Guru" },
+            { id: "siswa", label: "Data Siswa" }
+          ]
+        : [
+            { id: "input_nilai", label: "Input Nilai Siswa" },
+            { id: "riwayat", label: "Riwayat Setoran Saya" }
+          ];
+
+      if (!tabs.some(t => t.id === state.activeTab)) {
+        state.activeTab = tabs[0].id;
+      }
+
+      document.getElementById("mainNav").innerHTML = tabs.map(t => `
+        <button onclick="app.setTab('${t.id}')"
+          class="px-3.5 py-2 rounded-lg transition ${
+            state.activeTab === t.id
+              ? "bg-indigo-600 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100"
+          }">${t.label}</button>
+      `).join("");
+
+      renderActiveTab();
+    }
+
+    async function switchAdminJenjang(newId) {
+      state.selectedJenjangId = newId;
+      sessionStorage.setItem("selectedJenjangId", newId);
+      state.adminFilterSiswaKelas = "";
+      state.adminFilterNilaiKelas = "";
+      showLoading(true, "Memuat jenjang...");
+      try {
+        await loadJenjangData();
+        setupMainUI();
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    function setTab(tabId) {
+      state.activeTab = tabId;
+      setupMainUI();
+    }
+
+    function renderActiveTab() {
+      const el = document.getElementById("mainContent");
+      if (state.activeTab === "rekap") renderAdminRekap(el);
+      else if (state.activeTab === "sekolah") renderAdminSekolah(el);
+      else if (state.activeTab === "jenjang") renderAdminJenjang(el);
+      else if (state.activeTab === "guru") renderAdminGuru(el);
+      else if (state.activeTab === "siswa") renderAdminSiswa(el);
+      else if (state.activeTab === "input_nilai") {
+        loadGuruSheetRows();
+        renderGuruInputNilai(el);
+      }
+      else if (state.activeTab === "riwayat") renderGuruRiwayat(el);
+    }
+
+    // ================= ADMIN TAB 1: REKAP & DATABASE NILAI =================
+    function renderAdminRekap(el) {
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const taList = [...new Set(state.nilaiList.map(n => n.tahunAjaran).filter(Boolean))];
+      const filtered = state.nilaiList.filter(n => {
+        if (state.adminFilterNilaiTA && n.tahunAjaran !== state.adminFilterNilaiTA) return false;
+        if (state.adminFilterNilaiSem && n.semester !== state.adminFilterNilaiSem) return false;
+        if (state.adminFilterNilaiKelas && n.kelas !== state.adminFilterNilaiKelas) return false;
+        return true;
+      });
+
+      el.innerHTML = `
+        <div class="space-y-5">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-xs text-slate-500">Jenjang Aktif</div>
+              <div class="text-2xl font-bold text-indigo-700 mt-1">${esc(jObj?.nama || "-")}</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-xs text-slate-500">Total Guru</div>
+              <div class="text-2xl font-bold text-slate-800 mt-1">${state.guruList.length}</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-xs text-slate-500">Total Siswa</div>
+              <div class="text-2xl font-bold text-slate-800 mt-1">${state.siswaList.length}</div>
+            </div>
+            <div class="bg-white p-4 rounded-xl border border-slate-200">
+              <div class="text-xs text-slate-500">Setoran Nilai Masuk</div>
+              <div class="text-2xl font-bold text-emerald-600 mt-1">${state.nilaiList.length}</div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="font-bold text-slate-800">Database Rekap Nilai (${esc(jObj?.nama || "")})</h2>
+              <button onclick="app.exportAdminExcel()"
+                class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs">
+                Unduh Rekap Excel (.xlsx)
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select onchange="app.setAdminFilter('TA', this.value)" class="px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                <option value="">Semua Tahun Ajaran</option>
+                ${taList.map(t => `<option value="${esc(t)}" ${state.adminFilterNilaiTA === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+              </select>
+              <select onchange="app.setAdminFilter('Sem', this.value)" class="px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                <option value="">Semua Semester</option>
+                <option value="Ganjil" ${state.adminFilterNilaiSem === "Ganjil" ? "selected" : ""}>Ganjil</option>
+                <option value="Genap" ${state.adminFilterNilaiSem === "Genap" ? "selected" : ""}>Genap</option>
+              </select>
+              <select onchange="app.setAdminFilter('Kelas', this.value)" class="px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                <option value="">Semua Kelas</option>
+                ${(jObj?.kelas || []).map(k => `<option value="${esc(k)}" ${state.adminFilterNilaiKelas === k ? "selected" : ""}>${esc(k)}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 text-slate-600 text-left border-y border-slate-200">
+                    <th class="p-2.5">TA / Sem</th>
+                    <th class="p-2.5">Kelas</th>
+                    <th class="p-2.5">Mata Pelajaran</th>
+                    <th class="p-2.5">Guru Penyetor</th>
+                    <th class="p-2.5 text-center">Jml Siswa</th>
+                    <th class="p-2.5 text-center">Rata2 Nilai Akhir</th>
+                    <th class="p-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${filtered.length === 0 ? `<tr><td colspan="7" class="p-6 text-center text-slate-400">Belum ada setoran nilai yang sesuai filter.</td></tr>` :
+                    filtered.map(n => {
+                      const vals = (n.rows || []).map(r => parseFloat(r.akhir)).filter(v => !isNaN(v));
+                      const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : "-";
+                      return `
+                        <tr class="hover:bg-slate-50">
+                          <td class="p-2.5 whitespace-nowrap"><span class="font-medium">${esc(n.tahunAjaran)}</span> <span class="text-xs text-slate-500">(${esc(n.semester)})</span></td>
+                          <td class="p-2.5">${esc(n.kelas)}</td>
+                          <td class="p-2.5 font-semibold text-slate-800">${esc(n.mapel)}</td>
+                          <td class="p-2.5">${esc(n.guruNama)}</td>
+                          <td class="p-2.5 text-center">${(n.rows || []).length}</td>
+                          <td class="p-2.5 text-center font-bold text-indigo-700">${avg}</td>
+                          <td class="p-2.5 text-right space-x-1 whitespace-nowrap">
+                            <button onclick="app.exportSingleSheetExcel('${esc(n.id)}')" class="px-2.5 py-1 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md hover:bg-emerald-100">Excel</button>
+                            <button onclick="app.deleteNilaiDoc('${esc(n.id)}')" class="px-2.5 py-1 text-xs bg-rose-50 text-rose-600 border border-rose-200 rounded-md hover:bg-rose-100">Hapus</button>
+                          </td>
+                        </tr>`;
+                    }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ================= ADMIN TAB 2: DATA SEKOLAH =================
+    function renderAdminSekolah(el) {
+      const s = state.sekolah || {};
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      el.innerHTML = `
+        <div class="bg-white rounded-xl border border-slate-200 p-6 max-w-2xl">
+          <h2 class="text-lg font-bold text-slate-800 mb-1">Profil Sekolah — Jenjang ${esc(jObj?.nama || "")}</h2>
+          <p class="text-xs text-slate-500 mb-5">Data ini dipakai untuk kop cetak laporan nilai dan pengaturan default Tahun Ajaran / Semester guru.</p>
+
+          <form onsubmit="app.saveSekolah(event)" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Sekolah / Madrasah</label>
+                <input id="sekNama" value="${esc(s.namaSekolah)}" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">NPSN</label>
+                <input id="sekNpsn" value="${esc(s.npsn)}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Alamat Sekolah</label>
+              <input id="sekAlamat" value="${esc(s.alamat)}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Kepala Sekolah</label>
+                <input id="sekKepsek" value="${esc(s.kepsek)}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">NIP Kepala Sekolah</label>
+                <input id="sekNip" value="${esc(s.nipKepsek)}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+            </div>
+
+            <div class="border-t border-slate-200 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Tahun Ajaran Aktif</label>
+                <input id="sekTA" value="${esc(s.tahunAjaran || "2026/2027")}" required placeholder="2026/2027" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Semester Aktif</label>
+                <select id="sekSem" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                  <option value="Ganjil" ${s.semester === "Ganjil" ? "selected" : ""}>Ganjil</option>
+                  <option value="Genap" ${s.semester === "Genap" ? "selected" : ""}>Genap</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Bobot Sumatif (%)</label>
+                <input id="sekBobotSum" type="number" min="0" max="100" value="${s.bobotSumatif ?? 60}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Bobot SAS (%)</label>
+                <input id="sekBobotSas" type="number" min="0" max="100" value="${s.bobotSas ?? 40}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">KKTP Default</label>
+                <input id="sekKktp" type="number" min="0" max="100" value="${s.kktp ?? 75}" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+            </div>
+
+            <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg">
+              Simpan Data Sekolah
+            </button>
+          </form>
+        </div>
+      `;
+    }
+
+    // ================= ADMIN TAB 3: JENJANG, KELAS & MAPEL =================
+    function renderAdminJenjang(el) {
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Tambah Jenjang Baru -->
+          <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <h2 class="font-bold text-slate-800">Daftar Jenjang Sekolah</h2>
+            <div class="flex flex-wrap gap-2">
+              ${state.jenjangList.map(j => `
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg border ${j.id === state.selectedJenjangId ? "bg-indigo-50 border-indigo-300 text-indigo-800" : "bg-slate-50 border-slate-200"}">
+                  <span class="font-semibold text-sm">${esc(j.nama)}</span>
+                  ${state.jenjangList.length > 1 ? `<button onclick="app.deleteJenjang('${esc(j.id)}')" class="text-xs text-rose-500 hover:text-rose-700 font-bold" title="Hapus Jenjang">&times;</button>` : ""}
+                </div>
+              `).join("")}
+            </div>
+            <form onsubmit="app.addJenjang(event)" class="flex gap-2 pt-2 border-t border-slate-100">
+              <input id="newJenjangNama" required placeholder="Tambah jenjang baru (misal: MI, MA, PAUD)" class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              <button type="submit" class="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700">Tambah</button>
+            </form>
+          </div>
+
+          <!-- Atur Kelas & Mapel untuk Jenjang Aktif -->
+          <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <h2 class="font-bold text-slate-800">Pengaturan Kelas &amp; Mapel (${esc(jObj?.nama || "")})</h2>
+            <form onsubmit="app.saveJenjangKelasMapel(event)" class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Daftar Kelas (pisahkan dengan koma)</label>
+                <textarea id="editKelasList" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">${esc((jObj?.kelas || []).join(", "))}</textarea>
+                <p class="text-[11px] text-slate-400 mt-1">Contoh: Kelas 7A, Kelas 7B, Kelas 8A, Kelas 9A</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Daftar Mata Pelajaran (pisahkan dengan koma)</label>
+                <textarea id="editMapelList" rows="4" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">${esc((jObj?.mapel || []).join(", "))}</textarea>
+              </div>
+              <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg">
+                Simpan Kelas &amp; Mapel
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    // ================= ADMIN TAB 4: DATA GURU =================
+    function renderAdminGuru(el) {
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="bg-white rounded-xl border border-slate-200 p-5">
+            <h2 class="font-bold text-slate-800 mb-1">Tambah Guru (${esc(jObj?.nama || "")})</h2>
+            <p class="text-xs text-slate-500 mb-4">Otomatis membuat akun login Guru khusus jenjang ${esc(jObj?.nama || "")}.</p>
+            <form onsubmit="app.addGuru(event)" class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap Guru</label>
+                <input id="gNama" required placeholder="Contoh: Drs. Ahmad Fauzi" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">NIP / NUPTK (Opsional)</label>
+                <input id="gNip" placeholder="-" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Mata Pelajaran Diampu (kosongkan jika semua)</label>
+                <div class="max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1 bg-slate-50">
+                  ${(jObj?.mapel || []).map(m => `
+                    <label class="flex items-center gap-2 text-xs text-slate-700">
+                      <input type="checkbox" name="gMapel" value="${esc(m)}" class="rounded text-indigo-600" />
+                      <span>${esc(m)}</span>
+                    </label>
+                  `).join("")}
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Username Login (tanpa spasi)</label>
+                <input id="gUsername" required placeholder="Contoh: ahmad" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Password Login (min. 6 karakter)</label>
+                <input id="gPassword" type="text" required minlength="6" placeholder="Contoh: 123456" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              </div>
+              <button type="submit" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg">
+                Simpan &amp; Buat Akun Guru
+              </button>
+            </form>
+          </div>
+
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
+            <h2 class="font-bold text-slate-800 mb-4">Daftar Guru Terdaftar (${state.guruList.length})</h2>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-y border-slate-200 text-left text-slate-600">
+                    <th class="p-2.5">Nama Guru</th>
+                    <th class="p-2.5">Username Login</th>
+                    <th class="p-2.5">Mapel Diampu</th>
+                    <th class="p-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${state.guruList.length === 0 ? `<tr><td colspan="4" class="p-6 text-center text-slate-400">Belum ada guru terdaftar di jenjang ini.</td></tr>` :
+                    state.guruList.map(g => `
+                      <tr>
+                        <td class="p-2.5">
+                          <div class="font-semibold text-slate-800">${esc(g.nama)}</div>
+                          ${g.nip ? `<div class="text-xs text-slate-400">NIP: ${esc(g.nip)}</div>` : ""}
+                        </td>
+                        <td class="p-2.5 font-mono text-xs text-indigo-700">${esc(g.username)}</td>
+                        <td class="p-2.5 text-xs text-slate-600">${g.mapel?.length ? esc(g.mapel.join(", ")) : "Semua Mapel"}</td>
+                        <td class="p-2.5 text-right">
+                          <button onclick="app.deleteGuru('${esc(g.id)}')" class="px-2.5 py-1 text-xs bg-rose-50 text-rose-600 rounded-md border border-rose-200 hover:bg-rose-100">Hapus</button>
+                        </td>
+                      </tr>
+                    `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ================= ADMIN TAB 5: DATA SISWA =================
+    function renderAdminSiswa(el) {
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const kelasList = jObj?.kelas || [];
+      if (!state.adminFilterSiswaKelas && kelasList.length) state.adminFilterSiswaKelas = kelasList[0];
+      const filtered = state.siswaList.filter(s => !state.adminFilterSiswaKelas || s.kelas === state.adminFilterSiswaKelas);
+
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="space-y-4">
+            <!-- Tambah 1 Siswa -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5">
+              <h2 class="font-bold text-slate-800 mb-3">Tambah Siswa Satuan</h2>
+              <form onsubmit="app.addSingleSiswa(event)" class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Kelas</label>
+                  <select id="sKelas" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                    ${kelasList.map(k => `<option value="${esc(k)}" ${k === state.adminFilterSiswaKelas ? "selected" : ""}>${esc(k)}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">NIS / NISN (Opsional)</label>
+                  <input id="sNis" placeholder="Contoh: 00912345" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap Siswa</label>
+                  <input id="sNama" required placeholder="Nama siswa" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+                </div>
+                <button type="submit" class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg">
+                  Tambah Siswa
+                </button>
+              </form>
+            </div>
+
+            <!-- Import Massal Copy-Paste Excel -->
+            <div class="bg-white rounded-xl border border-slate-200 p-5">
+              <h2 class="font-bold text-slate-800 mb-1">Import Massal dari Excel</h2>
+              <p class="text-xs text-slate-500 mb-3">Copy kolom <b>Nama</b> saja, atau <b>NIS [Tab] Nama</b> dari Excel lalu paste di sini (1 siswa per baris).</p>
+              <form onsubmit="app.importBulkSiswa(event)" class="space-y-3">
+                <select id="bulkKelas" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
+                  ${kelasList.map(k => `<option value="${esc(k)}" ${k === state.adminFilterSiswaKelas ? "selected" : ""}>${esc(k)}</option>`).join("")}
+                </select>
+                <textarea id="bulkText" rows="5" required placeholder="001\tAhmad Dani\n002\tSiti Aminah\natau cukup nama saja per baris" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"></textarea>
+                <button type="submit" class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg">
+                  Import Semua Siswa
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Tabel Daftar Siswa -->
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="font-bold text-slate-800">Daftar Siswa (${filtered.length})</h2>
+              <select onchange="app.setAdminSiswaKelas(this.value)" class="px-3 py-1.5 border border-slate-300 rounded-lg text-sm font-medium">
+                <option value="">Semua Kelas</option>
+                ${kelasList.map(k => `<option value="${esc(k)}" ${k === state.adminFilterSiswaKelas ? "selected" : ""}>${esc(k)}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead class="sticky top-0 bg-slate-50">
+                  <tr class="border-y border-slate-200 text-left text-slate-600">
+                    <th class="p-2.5 w-10">No</th>
+                    <th class="p-2.5">NIS/NISN</th>
+                    <th class="p-2.5">Nama Siswa</th>
+                    <th class="p-2.5">Kelas</th>
+                    <th class="p-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${filtered.length === 0 ? `<tr><td colspan="5" class="p-6 text-center text-slate-400">Belum ada data siswa di kelas ini.</td></tr>` :
+                    filtered.map((s, idx) => `
+                      <tr class="hover:bg-slate-50">
+                        <td class="p-2.5 text-slate-400">${idx + 1}</td>
+                        <td class="p-2.5 font-mono text-xs">${esc(s.nis || "-")}</td>
+                        <td class="p-2.5 font-medium text-slate-800">${esc(s.nama)}</td>
+                        <td class="p-2.5 text-xs">${esc(s.kelas)}</td>
+                        <td class="p-2.5 text-right">
+                          <button onclick="app.deleteSiswa('${esc(s.id)}')" class="px-2 py-1 text-xs text-rose-600 bg-rose-50 rounded hover:bg-rose-100">Hapus</button>
+                        </td>
+                      </tr>
+                    `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ================= GURU TAB 1: INPUT NILAI =================
+    function getSheetDocId(ta, sem, jenjangId, kelas, mapel) {
+      return `${slug(ta)}__${slug(sem)}__${slug(jenjangId)}__${slug(kelas)}__${slug(mapel)}`;
+    }
+
+    function loadGuruSheetRows() {
+      const sh = state.sheet;
+      const students = state.siswaList.filter(s => s.kelas === sh.kelas);
+      const docId = getSheetDocId(sh.tahunAjaran, sh.semester, state.selectedJenjangId, sh.kelas, sh.mapel);
+      const existing = state.nilaiList.find(n => n.id === docId);
+
+      if (existing) {
+        sh.sumatifCount = existing.sumatifCount || 3;
+        sh.bobotSumatif = existing.bobotSumatif ?? sh.bobotSumatif;
+        sh.bobotSas = existing.bobotSas ?? sh.bobotSas;
+        sh.kktp = existing.kktp ?? sh.kktp;
+      }
+
+      const existingMap = new Map((existing?.rows || []).map(r => [r.siswaId, r]));
+      sh.rows = students.map(s => {
+        const old = existingMap.get(s.id);
+        const sumArr = Array.from({ length: sh.sumatifCount }, (_, i) => old?.sumatif?.[i] ?? "");
+        return {
+          siswaId: s.id,
+          nis: s.nis || "",
+          nama: s.nama,
+          sumatif: sumArr,
+          sas: old?.sas ?? ""
+        };
+      });
+    }
+
+    function renderGuruInputNilai(el) {
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const kelasList = jObj?.kelas || [];
+      const mapelList = state.profile?.mapel?.length ? state.profile.mapel : (jObj?.mapel || []);
+      const sh = state.sheet;
+      const sek = state.sekolah || {};
+
+      // Hitung statistik real-time
+      const computed = sh.rows.map(r => calcRowStats(r, sh.bobotSumatif, sh.bobotSas, sh.kktp));
+      const filledAkhir = computed.map(c => c.akhir).filter(v => v !== "");
+      const avgKelas = filledAkhir.length ? (filledAkhir.reduce((a, b) => a + b, 0) / filledAkhir.length).toFixed(1) : "-";
+      const maxVal = filledAkhir.length ? Math.max(...filledAkhir) : "-";
+      const minVal = filledAkhir.length ? Math.min(...filledAkhir) : "-";
+      const tuntasCount = computed.filter(c => c.status === "Tuntas").length;
+      const pctTuntas = filledAkhir.length ? Math.round((tuntasCount / filledAkhir.length) * 100) + "%" : "-";
+
+      el.innerHTML = `
+        <div class="space-y-5">
+          <!-- KOP CETAK (HANYA TAMPIL SAAT PRINT) -->
+          <div class="print-only text-center border-b-2 border-black pb-3 mb-4">
+            <h1 class="text-lg font-bold uppercase">${esc(sek.namaSekolah || "")}</h1>
+            <p class="text-xs">${esc(sek.alamat || "")} ${sek.npsn ? `• NPSN: ${esc(sek.npsn)}` : ""}</p>
+            <h2 class="text-sm font-bold mt-2 uppercase">DAFTAR NILAI SUMATIF &amp; SUMATIF AKHIR SEMESTER</h2>
+            <p class="text-xs">Mata Pelajaran: <b>${esc(sh.mapel)}</b> | Kelas: <b>${esc(sh.kelas)}</b> | Semester: <b>${esc(sh.semester)}</b> | Tahun Ajaran: <b>${esc(sh.tahunAjaran)}</b></p>
+          </div>
+
+          <!-- PANEL FILTER & KONFIGURASI -->
+          <div class="no-print bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Tahun Ajaran</label>
+                <input value="${esc(sh.tahunAjaran)}" onchange="app.updateSheetConfig('tahunAjaran', this.value)"
+                  placeholder="2026/2027" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-medium" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Semester</label>
+                <select onchange="app.updateSheetConfig('semester', this.value)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-medium">
+                  <option value="Ganjil" ${sh.semester === "Ganjil" ? "selected" : ""}>Ganjil</option>
+                  <option value="Genap" ${sh.semester === "Genap" ? "selected" : ""}>Genap</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Kelas</label>
+                <select onchange="app.updateSheetConfig('kelas', this.value)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-medium">
+                  ${kelasList.map(k => `<option value="${esc(k)}" ${sh.kelas === k ? "selected" : ""}>${esc(k)}</option>`).join("")}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Mata Pelajaran</label>
+                <select onchange="app.updateSheetConfig('mapel', this.value)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-medium">
+                  ${mapelList.map(m => `<option value="${esc(m)}" ${sh.mapel === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <div class="flex flex-wrap items-center gap-3 text-xs">
+                <label class="flex items-center gap-1.5">
+                  <span class="text-slate-500">Bobot Sumatif (%):</span>
+                  <input type="number" min="0" max="100" value="${sh.bobotSumatif}" onchange="app.updateWeight('bobotSumatif', this.value)" class="w-16 px-2 py-1 border border-slate-300 rounded text-center font-semibold" />
+                </label>
+                <label class="flex items-center gap-1.5">
+                  <span class="text-slate-500">Bobot SAS (%):</span>
+                  <input type="number" min="0" max="100" value="${sh.bobotSas}" onchange="app.updateWeight('bobotSas', this.value)" class="w-16 px-2 py-1 border border-slate-300 rounded text-center font-semibold" />
+                </label>
+                <label class="flex items-center gap-1.5">
+                  <span class="text-slate-500">KKTP:</span>
+                  <input type="number" min="0" max="100" value="${sh.kktp}" onchange="app.updateWeight('kktp', this.value)" class="w-16 px-2 py-1 border border-slate-300 rounded text-center font-semibold" />
+                </label>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="app.changeSumatifCount(1)" class="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 rounded-lg">+ Kolom Sumatif</button>
+                <button onclick="app.changeSumatifCount(-1)" class="px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 rounded-lg">- Kolom Sumatif</button>
+                <button onclick="app.exportCurrentGuruExcel()" class="px-3 py-1.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-100">Excel</button>
+                <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 text-white rounded-lg hover:bg-slate-900">Cetak / PDF</button>
+                <button onclick="app.saveGuruNilai()" class="px-4 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg shadow-xs">Simpan / Setor Nilai</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- STATISTIK -->
+          <div id="guruStatsBar" class="no-print grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div class="bg-white p-3 rounded-xl border border-slate-200"><div class="text-[11px] text-slate-500">Jumlah Siswa</div><div class="text-lg font-bold">${sh.rows.length}</div></div>
+            <div class="bg-white p-3 rounded-xl border border-slate-200"><div class="text-[11px] text-slate-500">Rata-rata Kelas</div><div id="statAvg" class="text-lg font-bold text-indigo-700">${avgKelas}</div></div>
+            <div class="bg-white p-3 rounded-xl border border-slate-200"><div class="text-[11px] text-slate-500">Tertinggi</div><div id="statMax" class="text-lg font-bold text-emerald-600">${maxVal}</div></div>
+            <div class="bg-white p-3 rounded-xl border border-slate-200"><div class="text-[11px] text-slate-500">Terendah</div><div id="statMin" class="text-lg font-bold text-rose-600">${minVal}</div></div>
+            <div class="bg-white p-3 rounded-xl border border-slate-200 col-span-2 sm:col-span-1"><div class="text-[11px] text-slate-500">Ketuntasan</div><div id="statTuntas" class="text-lg font-bold text-slate-800">${pctTuntas}</div></div>
+          </div>
+
+          <!-- TABEL INPUT NILAI -->
+          <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm border-collapse">
+                <thead>
+                  <tr class="bg-slate-50 border-b border-slate-200 text-slate-700 text-xs uppercase">
+                    <th class="p-2.5 text-center w-10">No</th>
+                    <th class="p-2.5 text-left min-w-[180px]">Nama Siswa</th>
+                    ${Array.from({ length: sh.sumatifCount }, (_, i) => `<th class="p-2 text-center w-20">S${i + 1}</th>`).join("")}
+                    <th class="p-2 text-center w-20 bg-indigo-50/60">Rata2</th>
+                    <th class="p-2 text-center w-24 bg-amber-50/70">SAS</th>
+                    <th class="p-2 text-center w-20 bg-emerald-50/70">Akhir</th>
+                    <th class="p-2 text-center w-16">Pred</th>
+                    <th class="p-2 text-center w-28">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${sh.rows.length === 0 ? `
+                    <tr><td colspan="${sh.sumatifCount + 7}" class="p-8 text-center text-slate-400">
+                      Belum ada data siswa di kelas <b>${esc(sh.kelas)}</b>. Minta Admin menginput daftar siswa terlebih dahulu.
+                    </td></tr>` :
+                    sh.rows.map((r, rIdx) => {
+                      const c = computed[rIdx];
+                      return `
+                        <tr class="hover:bg-slate-50/70">
+                          <td class="p-2 text-center text-slate-400">${rIdx + 1}</td>
+                          <td class="p-2 font-medium text-slate-800">
+                            ${esc(r.nama)}
+                            ${r.nis ? `<span class="block text-[11px] text-slate-400 font-normal no-print">${esc(r.nis)}</span>` : ""}
+                          </td>
+                          ${r.sumatif.map((val, cIdx) => `
+                            <td class="p-1.5 text-center">
+                              <input type="number" min="0" max="100" value="${esc(val)}"
+                                oninput="app.onScoreInput(${rIdx}, 'sumatif', ${cIdx}, this.value)"
+                                class="w-16 px-1.5 py-1 text-center border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none text-sm" />
+                            </td>
+                          `).join("")}
+                          <td id="avg-${rIdx}" class="p-2 text-center font-semibold text-indigo-700 bg-indigo-50/30">${c.avgSum}</td>
+                          <td class="p-1.5 text-center bg-amber-50/30">
+                            <input type="number" min="0" max="100" value="${esc(r.sas)}"
+                              oninput="app.onScoreInput(${rIdx}, 'sas', 0, this.value)"
+                              class="w-16 px-1.5 py-1 text-center border border-amber-300 rounded focus:ring-2 focus:ring-amber-500 outline-none text-sm font-semibold" />
+                          </td>
+                          <td id="akhir-${rIdx}" class="p-2 text-center font-bold text-slate-900 bg-emerald-50/30">${c.akhir}</td>
+                          <td id="pred-${rIdx}" class="p-2 text-center font-bold">${c.predikat}</td>
+                          <td id="stat-${rIdx}" class="p-2 text-center text-xs font-semibold ${c.status === "Tuntas" ? "text-emerald-600" : c.status === "Belum Tuntas" ? "text-rose-600" : "text-slate-400"}">${c.status}</td>
+                        </tr>`;
+                    }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TANDA TANGAN CETAK -->
+          <div class="print-only mt-8 grid grid-cols-2 text-center text-xs">
+            <div>
+              <p>Mengetahui,<br/>Kepala Sekolah</p>
+              <div class="h-16"></div>
+              <p class="font-bold underline">${esc(sek.kepsek || "........................................")}</p>
+              <p>NIP. ${esc(sek.nipKepsek || "-")}</p>
+            </div>
+            <div>
+              <p>Guru Mata Pelajaran</p>
+              <div class="h-16"></div>
+              <p class="font-bold underline">${esc(state.profile?.nama || "")}</p>
+              <p>NIP. ${esc(state.profile?.nip || "-")}</p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ================= GURU TAB 2: RIWAYAT SETORAN =================
+    function renderGuruRiwayat(el) {
+      const mine = state.nilaiList.filter(n => n.guruUid === state.user.uid);
+      el.innerHTML = `
+        <div class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <h2 class="font-bold text-slate-800">Riwayat Nilai yang Sudah Disetor (${mine.length})</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm border-collapse">
+              <thead>
+                <tr class="bg-slate-50 border-y border-slate-200 text-left text-slate-600">
+                  <th class="p-2.5">Tahun Ajaran</th>
+                  <th class="p-2.5">Semester</th>
+                  <th class="p-2.5">Kelas</th>
+                  <th class="p-2.5">Mata Pelajaran</th>
+                  <th class="p-2.5 text-center">Jumlah Siswa</th>
+                  <th class="p-2.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${mine.length === 0 ? `<tr><td colspan="6" class="p-6 text-center text-slate-400">Belum ada nilai yang disetor.</td></tr>` :
+                  mine.map(n => `
+                    <tr class="hover:bg-slate-50">
+                      <td class="p-2.5 font-medium">${esc(n.tahunAjaran)}</td>
+                      <td class="p-2.5">${esc(n.semester)}</td>
+                      <td class="p-2.5">${esc(n.kelas)}</td>
+                      <td class="p-2.5 font-semibold">${esc(n.mapel)}</td>
+                      <td class="p-2.5 text-center">${(n.rows || []).length}</td>
+                      <td class="p-2.5 text-right space-x-1">
+                        <button onclick="app.openRiwayatToEdit('${esc(n.id)}')" class="px-2.5 py-1 text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md hover:bg-indigo-100">Buka / Edit</button>
+                        <button onclick="app.exportSingleSheetExcel('${esc(n.id)}')" class="px-2.5 py-1 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md hover:bg-emerald-100">Excel</button>
+                      </td>
+                    </tr>
+                  `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    // ================= AKSI-AKSI CRUD & EXCEL =================
+    async function saveSekolah(e) {
+      e.preventDefault();
+      const bobotSum = Number(document.getElementById("sekBobotSum").value);
+      const bobotSas = Number(document.getElementById("sekBobotSas").value);
+      if (bobotSum + bobotSas !== 100) return showToast("Total Bobot Sumatif + SAS harus 100%.", "error");
+
+      const data = {
+        namaSekolah: document.getElementById("sekNama").value.trim(),
+        npsn: document.getElementById("sekNpsn").value.trim(),
+        alamat: document.getElementById("sekAlamat").value.trim(),
+        kepsek: document.getElementById("sekKepsek").value.trim(),
+        nipKepsek: document.getElementById("sekNip").value.trim(),
+        tahunAjaran: document.getElementById("sekTA").value.trim(),
+        semester: document.getElementById("sekSem").value,
+        bobotSumatif: bobotSum,
+        bobotSas: bobotSas,
+        kktp: Number(document.getElementById("sekKktp").value)
+      };
+
+      showLoading(true, "Menyimpan data sekolah...");
+      try {
+        await setDoc(doc(db, "sekolah", state.selectedJenjangId), data);
+        state.sekolah = data;
+        setupMainUI();
+        showToast("Data sekolah berhasil disimpan.", "success");
+      } catch (err) {
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function addJenjang(e) {
+      e.preventDefault();
+      const nama = document.getElementById("newJenjangNama").value.trim();
+      const id = slug(nama);
+      if (!id) return;
+      if (state.jenjangList.some(j => j.id === id)) return showToast("Jenjang sudah ada.", "error");
+
+      showLoading(true, "Menambah jenjang...");
+      try {
+        const newObj = { id, nama, kelas: ["Kelas 1"], mapel: ["Matematika", "Bahasa Indonesia"] };
+        await setDoc(doc(db, "jenjang", id), newObj);
+        await loadJenjangList();
+        setupMainUI();
+        showToast(`Jenjang ${nama} berhasil ditambahkan.`, "success");
+      } catch (err) {
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function deleteJenjang(id) {
+      if (!confirm("Hapus jenjang ini dari daftar?")) return;
+      showLoading(true, "Menghapus jenjang...");
+      try {
+        await deleteDoc(doc(db, "jenjang", id));
+        await loadJenjangList();
+        if (state.selectedJenjangId === id && state.jenjangList.length) {
+          state.selectedJenjangId = state.jenjangList[0].id;
+        }
+        await loadJenjangData();
+        setupMainUI();
+        showToast("Jenjang dihapus.", "success");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function saveJenjangKelasMapel(e) {
+      e.preventDefault();
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const kelas = document.getElementById("editKelasList").value.split(",").map(s => s.trim()).filter(Boolean);
+      const mapel = document.getElementById("editMapelList").value.split(",").map(s => s.trim()).filter(Boolean);
+      showLoading(true, "Menyimpan kelas & mapel...");
+      try {
+        const updated = { ...jObj, kelas, mapel };
+        await setDoc(doc(db, "jenjang", jObj.id), updated);
+        await loadJenjangList();
+        setupMainUI();
+        showToast("Daftar kelas & mata pelajaran disimpan.", "success");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function addGuru(e) {
+      e.preventDefault();
+      const nama = document.getElementById("gNama").value.trim();
+      const nip = document.getElementById("gNip").value.trim();
+      const username = cleanUsername(document.getElementById("gUsername").value);
+      const password = document.getElementById("gPassword").value;
+      const mapel = [...document.querySelectorAll('input[name="gMapel"]:checked')].map(cb => cb.value);
+
+      if (!username) return showToast("Username tidak valid.", "error");
+      if (password.length < 6) return showToast("Password minimal 6 karakter.", "error");
+
+      const guruEmail = `${username}@${state.selectedJenjangId}.sekolah.id`;
+      showLoading(true, "Mendaftarkan akun guru...");
+      try {
+        const cred = await createUserWithEmailAndPassword(secondaryAuth, guruEmail, password);
+        await setDoc(doc(db, "guru", cred.user.uid), {
+          nama,
+          nip,
+          username,
+          email: guruEmail,
+          jenjangId: state.selectedJenjangId,
+          mapel,
+          createdAt: serverTimestamp()
+        });
+        await signOut(secondaryAuth);
+        await loadJenjangData();
+        renderActiveTab();
+        showToast(`Akun guru "${nama}" (username: ${username}) berhasil dibuat!`, "success");
+      } catch (err) {
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function deleteGuru(uid) {
+      if (!confirm("Hapus data guru ini dari portal?")) return;
+      showLoading(true, "Menghapus guru...");
+      try {
+        await deleteDoc(doc(db, "guru", uid));
+        await loadJenjangData();
+        renderActiveTab();
+        showToast("Data guru dihapus.", "success");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function addSingleSiswa(e) {
+      e.preventDefault();
+      const kelas = document.getElementById("sKelas").value;
+      const nis = document.getElementById("sNis").value.trim();
+      const nama = document.getElementById("sNama").value.trim();
+      if (!nama) return;
+      showLoading(true, "Menambah siswa...");
+      try {
+        const id = `${state.selectedJenjangId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        await setDoc(doc(db, "siswa", id), { jenjangId: state.selectedJenjangId, kelas, nis, nama });
+        state.adminFilterSiswaKelas = kelas;
+        await loadJenjangData();
+        renderActiveTab();
+        showToast("Siswa ditambahkan.", "success");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function importBulkSiswa(e) {
+      e.preventDefault();
+      const kelas = document.getElementById("bulkKelas").value;
+      const lines = document.getElementById("bulkText").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) return;
+
+      showLoading(true, `Mengimpor ${lines.length} siswa...`);
+      try {
+        for (let i = 0; i < lines.length; i++) {
+          const parts = lines[i].split(/\t|;/).map(p => p.trim());
+          let nis = "", nama = "";
+          if (parts.length >= 2) { nis = parts[0]; nama = parts[1]; }
+          else { nama = parts[0]; }
+          if (!nama) continue;
+          const id = `${state.selectedJenjangId}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`;
+          await setDoc(doc(db, "siswa", id), { jenjangId: state.selectedJenjangId, kelas, nis, nama });
+        }
+        state.adminFilterSiswaKelas = kelas;
+        await loadJenjangData();
+        renderActiveTab();
+        showToast(`${lines.length} siswa berhasil diimpor ke ${kelas}!`, "success");
+      } catch (err) {
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    async function deleteSiswa(id) {
+      if (!confirm("Hapus siswa ini?")) return;
+      showLoading(true, "Menghapus...");
+      try {
+        await deleteDoc(doc(db, "siswa", id));
+        await loadJenjangData();
+        renderActiveTab();
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    // ================= INTERAKSI INPUT NILAI GURU =================
+    function updateSheetConfig(key, val) {
+      state.sheet[key] = val;
+      loadGuruSheetRows();
+      renderActiveTab();
+    }
+
+    function updateWeight(key, val) {
+      const n = Math.max(0, Math.min(100, Number(val) || 0));
+      state.sheet[key] = n;
+      if (key === "bobotSumatif") state.sheet.bobotSas = 100 - n;
+      if (key === "bobotSas") state.sheet.bobotSumatif = 100 - n;
+      renderActiveTab();
+    }
+
+    function changeSumatifCount(delta) {
+      const next = Math.max(1, Math.min(10, state.sheet.sumatifCount + delta));
+      state.sheet.sumatifCount = next;
+      state.sheet.rows.forEach(r => {
+        while (r.sumatif.length < next) r.sumatif.push("");
+        if (r.sumatif.length > next) r.sumatif = r.sumatif.slice(0, next);
+      });
+      renderActiveTab();
+    }
+
+    function onScoreInput(rIdx, field, cIdx, val) {
+      let clean = val === "" ? "" : Math.max(0, Math.min(100, Number(val)));
+      if (field === "sumatif") state.sheet.rows[rIdx].sumatif[cIdx] = clean;
+      else state.sheet.rows[rIdx].sas = clean;
+
+      const sh = state.sheet;
+      const c = calcRowStats(sh.rows[rIdx], sh.bobotSumatif, sh.bobotSas, sh.kktp);
+      document.getElementById(`avg-${rIdx}`).textContent = c.avgSum;
+      document.getElementById(`akhir-${rIdx}`).textContent = c.akhir;
+      document.getElementById(`pred-${rIdx}`).textContent = c.predikat;
+      const stEl = document.getElementById(`stat-${rIdx}`);
+      stEl.textContent = c.status;
+      stEl.className = `p-2 text-center text-xs font-semibold ${c.status === "Tuntas" ? "text-emerald-600" : c.status === "Belum Tuntas" ? "text-rose-600" : "text-slate-400"}`;
+
+      // Update statistik ringkas
+      const allComp = sh.rows.map(r => calcRowStats(r, sh.bobotSumatif, sh.bobotSas, sh.kktp));
+      const vals = allComp.map(x => x.akhir).filter(v => v !== "");
+      document.getElementById("statAvg").textContent = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : "-";
+      document.getElementById("statMax").textContent = vals.length ? Math.max(...vals) : "-";
+      document.getElementById("statMin").textContent = vals.length ? Math.min(...vals) : "-";
+      const tuntas = allComp.filter(x => x.status === "Tuntas").length;
+      document.getElementById("statTuntas").textContent = vals.length ? Math.round((tuntas / vals.length) * 100) + "%" : "-";
+    }
+
+    async function saveGuruNilai() {
+      const sh = state.sheet;
+      if (!sh.tahunAjaran || !sh.kelas || !sh.mapel) return showToast("Lengkapi Tahun Ajaran, Kelas, dan Mapel.", "error");
+      if (!sh.rows.length) return showToast("Tidak ada siswa untuk disimpan.", "error");
+
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const docId = getSheetDocId(sh.tahunAjaran, sh.semester, state.selectedJenjangId, sh.kelas, sh.mapel);
+      const enrichedRows = sh.rows.map(r => {
+        const c = calcRowStats(r, sh.bobotSumatif, sh.bobotSas, sh.kktp);
+        return { ...r, avgSum: c.avgSum, akhir: c.akhir, predikat: c.predikat, status: c.status };
+      });
+
+      const payload = {
+        jenjangId: state.selectedJenjangId,
+        jenjangNama: jObj?.nama || state.selectedJenjangId,
+        tahunAjaran: sh.tahunAjaran.trim(),
+        semester: sh.semester,
+        kelas: sh.kelas,
+        mapel: sh.mapel,
+        guruUid: state.user.uid,
+        guruNama: state.profile?.nama || state.user.email,
+        sumatifCount: sh.sumatifCount,
+        bobotSumatif: sh.bobotSumatif,
+        bobotSas: sh.bobotSas,
+        kktp: sh.kktp,
+        rows: enrichedRows,
+        updatedAtMs: Date.now()
+      };
+
+      showLoading(true, "Menyetor nilai ke database...");
+      try {
+        await setDoc(doc(db, "nilai", docId), payload);
+        await loadJenjangData();
+        showToast("Nilai berhasil disetor ke database pusat!", "success");
+      } catch (err) {
+        showToast(friendlyAuthError(err), "error");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    function openRiwayatToEdit(docId) {
+      const n = state.nilaiList.find(x => x.id === docId);
+      if (!n) return;
+      state.sheet.tahunAjaran = n.tahunAjaran;
+      state.sheet.semester = n.semester;
+      state.sheet.kelas = n.kelas;
+      state.sheet.mapel = n.mapel;
+      state.activeTab = "input_nilai";
+      setupMainUI();
+    }
+
+    async function deleteNilaiDoc(docId) {
+      if (!confirm("Hapus rekap setoran nilai ini secara permanen?")) return;
+      showLoading(true, "Menghapus...");
+      try {
+        await deleteDoc(doc(db, "nilai", docId));
+        await loadJenjangData();
+        renderActiveTab();
+        showToast("Rekap nilai dihapus.", "success");
+      } finally {
+        showLoading(false);
+      }
+    }
+
+    // ================= EXPORT EXCEL (.XLSX) =================
+    function buildExcelRowsFromSheet(n) {
+      return (n.rows || []).map((r, i) => {
+        const obj = {
+          No: i + 1,
+          "Tahun Ajaran": n.tahunAjaran,
+          Semester: n.semester,
+          Jenjang: n.jenjangNama || n.jenjangId,
+          Kelas: n.kelas,
+          "Mata Pelajaran": n.mapel,
+          Guru: n.guruNama,
+          "NIS/NISN": r.nis || "",
+          "Nama Siswa": r.nama
+        };
+        (r.sumatif || []).forEach((v, idx) => { obj[`Sumatif ${idx + 1}`] = v; });
+        obj["Rata-rata Sumatif"] = r.avgSum ?? "";
+        obj["SAS"] = r.sas ?? "";
+        obj["Nilai Akhir"] = r.akhir ?? "";
+        obj["Predikat"] = r.predikat ?? "";
+        obj["Status"] = r.status ?? "";
+        return obj;
+      });
+    }
+
+    function exportSingleSheetExcel(docId) {
+      const n = state.nilaiList.find(x => x.id === docId);
+      if (!n) return;
+      const ws = XLSX.utils.json_to_sheet(buildExcelRowsFromSheet(n));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Nilai");
+      XLSX.writeFile(wb, `Nilai_${slug(n.kelas)}_${slug(n.mapel)}_${slug(n.tahunAjaran)}_${n.semester}.xlsx`);
+    }
+
+    function exportCurrentGuruExcel() {
+      const sh = state.sheet;
+      const jObj = state.jenjangList.find(j => j.id === state.selectedJenjangId);
+      const fakeDoc = {
+        tahunAjaran: sh.tahunAjaran,
+        semester: sh.semester,
+        jenjangNama: jObj?.nama || state.selectedJenjangId,
+        kelas: sh.kelas,
+        mapel: sh.mapel,
+        guruNama: state.profile?.nama || "",
+        rows: sh.rows.map(r => ({ ...r, ...calcRowStats(r, sh.bobotSumatif, sh.bobotSas, sh.kktp) }))
+      };
+      const ws = XLSX.utils.json_to_sheet(buildExcelRowsFromSheet(fakeDoc));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Nilai");
+      XLSX.writeFile(wb, `Nilai_${slug(sh.kelas)}_${slug(sh.mapel)}_${slug(sh.tahunAjaran)}_${sh.semester}.xlsx`);
+    }
+
+    function exportAdminExcel() {
+      const filtered = state.nilaiList.filter(n => {
+        if (state.adminFilterNilaiTA && n.tahunAjaran !== state.adminFilterNilaiTA) return false;
+        if (state.adminFilterNilaiSem && n.semester !== state.adminFilterNilaiSem) return false;
+        if (state.adminFilterNilaiKelas && n.kelas !== state.adminFilterNilaiKelas) return false;
+        return true;
+      });
+      if (!filtered.length) return showToast("Tidak ada data nilai untuk diekspor.", "error");
+      const allRows = filtered.flatMap(buildExcelRowsFromSheet);
+      const ws = XLSX.utils.json_to_sheet(allRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Rekap Nilai");
+      XLSX.writeFile(wb, `Rekap_Database_Nilai_${state.selectedJenjangId.toUpperCase()}.xlsx`);
+    }
+
+    function setAdminFilter(type, val) {
+      if (type === "TA") state.adminFilterNilaiTA = val;
+      if (type === "Sem") state.adminFilterNilaiSem = val;
+      if (type === "Kelas") state.adminFilterNilaiKelas = val;
+      renderActiveTab();
+    }
+
+    function setAdminSiswaKelas(val) {
+      state.adminFilterSiswaKelas = val;
+      renderActiveTab();
+    }
+
+    // Ekspos ke global untuk event HTML
+    window.app = {
+      selectLoginJenjang, setLoginRole, handleLogin, handleLogout,
+      switchAdminJenjang, setTab, setAdminFilter, setAdminSiswaKelas,
+      saveSekolah, addJenjang, deleteJenjang, saveJenjangKelasMapel,
+      addGuru, deleteGuru, addSingleSiswa, importBulkSiswa, deleteSiswa,
+      updateSheetConfig, updateWeight, changeSumatifCount, onScoreInput,
+      saveGuruNilai, openRiwayatToEdit, deleteNilaiDoc,
+      exportSingleSheetExcel, exportCurrentGuruExcel, exportAdminExcel
+    };
+  </script>
+</body>
+</html>
